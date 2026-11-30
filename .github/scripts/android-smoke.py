@@ -250,13 +250,17 @@ def main():
     wait_for("System stop left the overlay attached", lambda: not overlay())
     activate()
     print("PASS: system stop, cleanup and reactivation with new consent", flush=True)
-    shell("input", "keyevent", "KEYCODE_SLEEP")
     if shell("getprop", "ro.build.version.sdk").strip() == "35":
+        # Powering off an emulator without a configured lock screen does not lock it.
+        shell("locksettings", "set-pin", "2468")
+        shell("settings", "put", "secure", "lock_screen_lock_after_timeout", "0")
+        shell("svc", "power", "stayon", "false")
+        shell("input", "keyevent", "KEYCODE_SLEEP")
+        wait_for("The emulator did not lock",
+                 lambda: "mKeyguardShowing=true" in shell("dumpsys", "activity", "activities"))
         wait_for("Android 15 screen lock did not stop projection", lambda: not foreground())
         wait_for("Android 15 screen lock left an overlay attached", lambda: not overlay())
-        print("PASS: Android 15 screen-off cleanup", flush=True)
-    shell("input", "keyevent", "KEYCODE_WAKEUP")
-    shell("wm", "dismiss-keyguard")
+        print("PASS: Android 15 lock screen ended projection and cleaned up overlay", flush=True)
 
 
 if __name__ == "__main__":
