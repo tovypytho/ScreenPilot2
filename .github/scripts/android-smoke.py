@@ -184,7 +184,13 @@ def verify_update(first, second):
     history_fixture(seed=False)
     shell("am", "start", "-W", "-n", ACTIVITY)
     scroll_to(lambda node: has_tag(node, "gemini_effort_low"), "Effort control missing after reopening")
-    print("PASS: adb install -r preserved preferences, encrypted slot and Room history fixture", flush=True)
+    tap(scroll_to(lambda node: has_tag(node, "check_key_slot_1"), "Saved key slot missing"))
+    data = wait_for("App did not finish checking the upgraded key slot",
+                    lambda: next((node.get("text") for node in nodes()
+                                  if node.get("text", "").startswith("Dicek:")), None))
+    assert "Empty key" not in data, "App could not decrypt the persisted slot after upgrade"
+    print("PASS: adb install -r preserved preferences, decryptable key slot and Room history fixture",
+          flush=True)
 
 
 def main():
@@ -249,4 +255,18 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        for args in (("activity", "activities"), ("activity", "services", PACKAGE),
+                     ("media_projection",)):
+            try:
+                print(shell("dumpsys", *args)[-14000:], flush=True)
+            except subprocess.SubprocessError:
+                pass
+        try:
+            print(shell("logcat", "-d", "-t", "120", "AndroidRuntime:E", "ScreenCaptureService:D", "*:S"),
+                  flush=True)
+        except subprocess.SubprocessError:
+            pass
+        raise
