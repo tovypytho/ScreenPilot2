@@ -58,12 +58,12 @@ ScreenPilot memakai MediaProjection dan foreground service selama sesi tangkapan
 
 ## Mulai menggunakan
 
-1. Pasang APK debug dari artefak workflow [Build ScreenPilot Android](https://github.com/tovypytho/ScreenPilot2/actions/workflows/android-build.yml), atau build sendiri dengan langkah di bawah.
+1. Pasang APK **ScreenPilot-debug-update** dari run branch `main` di workflow [Build ScreenPilot Android](https://github.com/tovypytho/ScreenPilot2/actions/workflows/android-build.yml), atau build sendiri dengan langkah di bawah.
 2. Buka aplikasi, masukkan minimal satu Gemini API key, lalu pilih model yang dapat digunakan oleh key tersebut.
 3. Berikan izin **tampilan di atas aplikasi lain** dan setujui dialog **perekaman layar** saat mengaktifkan ScreenPilot. Pada Android 13 ke atas, berikan izin notifikasi jika ingin menerima notifikasi essay.
 4. Ketuk bubble untuk soal pada satu layar, atau tekan lama dua kali untuk soal bertahap. Untuk essay, buka kolom jawaban tujuan lalu **Paste/Tempel**.
 
-Pada Android 15, sistem dapat menghentikan sesi perekaman layar ketika ponsel dikunci atau pengguna menghentikan berbagi layar. Jika itu terjadi, buka aplikasi dan aktifkan sesi baru.
+Pada Android 15 ke atas, ScreenPilot mengakhiri sesi saat layar padam. Jika sesi berakhir atau berbagi layar dihentikan dari sistem, buka aplikasi dan aktifkan sesi baru.
 
 ## Build dari source
 
@@ -79,11 +79,17 @@ Buka root proyek di Android Studio dan tunggu Gradle selesai melakukan sinkronis
 ./gradlew --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-Di Windows, ganti `./gradlew` dengan `.\gradlew.bat`. APK debug tersedia di `app/build/outputs/apk/debug/app-debug.apk`.
+Di Windows, ganti `./gradlew` dengan `.\gradlew.bat`. APK build lokal tersedia di `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## GitHub Actions
 
-Workflow **Build ScreenPilot Android** berjalan untuk pull request ke `main`, push ke `main`, dan pemicu manual. Buka run yang berhasil di tab **Actions**, lalu unduh **ScreenPilot-debug-apk** dari bagian **Artifacts**. Laporan unit test dan lint yang dihasilkan tersedia di **ScreenPilot-build-reports**, termasuk saat pemeriksaan gagal.
+Workflow **Build ScreenPilot Android** berjalan untuk pull request ke `main`, push ke `main`, dan pemicu manual. Buka run branch `main` yang berhasil di tab **Actions**, lalu unduh **ScreenPilot-debug-update** dari bagian **Artifacts**. Laporan unit test dan lint yang dihasilkan tersedia di **ScreenPilot-build-reports**, termasuk saat pemeriksaan gagal.
+
+### Update APK
+
+Ambil **ScreenPilot-debug-update** dari run `main` untuk memasang versi berikutnya sambil mempertahankan preferensi, API key, dan riwayat. `ScreenPilot-ci-test-apk` adalah artefak untuk pengujian CI dan memakai sertifikat runner. APK distribusi pertama dengan sertifikat baru tidak dapat menimpa build lama yang ditandatangani sertifikat runner.
+
+Gunakan tombol **Simpan Pengaturan** untuk menerapkan perubahan preferensi. Model bawaan adalah `gemini-3.5-flash-lite` dengan Effort **High**. Simpan API key melalui tombol pada slot yang dipilih.
 
 ## Catatan privasi
 

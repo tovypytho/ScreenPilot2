@@ -46,8 +46,14 @@ object ResponseParser {
         if (parts.length() == 0) {
             throw IllegalArgumentException("Blocked response or empty generation (0 parts).")
         }
-        val part = parts.getJSONObject(0)
-        val text = part.optString("text", "")
+        val text = buildString {
+            for (index in 0 until parts.length()) {
+                val part = parts.optJSONObject(index) ?: continue
+                if (!part.optBoolean("thought") && !part.isNull("text")) {
+                    append(part.optString("text", ""))
+                }
+            }
+        }
         if (text.isEmpty()) {
             throw IllegalArgumentException("Blocked response or empty generation (empty text).")
         }

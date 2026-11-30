@@ -4,10 +4,14 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.service.GeminiEffort
+import com.example.service.GeminiUrlHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "screen_pilot_prefs")
+
+data class GeminiSettings(val model: String, val baseUrl: String, val effort: GeminiEffort)
 
 class PreferencesRepository(private val context: Context) {
 
@@ -38,6 +42,7 @@ class PreferencesRepository(private val context: Context) {
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val FALLBACK_PRIMARY_PROVIDER = stringPreferencesKey("fallback_primary_provider")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
+        val GEMINI_EFFORT = stringPreferencesKey("gemini_effort")
         val GEMINI_BASE_URL = stringPreferencesKey("gemini_base_url")
 
         val GEMINI_KEY_SLOTS_METADATA = stringPreferencesKey("gemini_key_slots_metadata")
@@ -95,11 +100,31 @@ class PreferencesRepository(private val context: Context) {
     suspend fun updateSessionId(value: String) {
         context.dataStore.edit { prefs -> prefs[SESSION_ID] = value }
     }
+    suspend fun startSessionJournal(sessionId: String) {
+        context.dataStore.edit { prefs ->
+            val now = System.currentTimeMillis()
+            prefs[SESSION_ID] = sessionId
+            prefs[SESSION_ACTIVATION_TIME] = now
+            prefs[SESSION_LAST_HEALTHY_TIME] = now
+            prefs[SESSION_SERVICE_STARTED] = true
+            prefs[SESSION_FOREGROUND_PROMOTED] = true
+            prefs[SESSION_PROJECTION_INITIALIZED] = false
+            prefs[SESSION_FLOATING_CREATED] = false
+            prefs[SESSION_GRACEFUL_SHUTDOWN] = false
+            prefs[SESSION_SHUTDOWN_REASON] = ""
+            prefs[SESSION_LAST_ACTION_STAGE] = "STARTING"
+        }
+    }
+
     suspend fun updateSessionShutdown(graceful: Boolean, reason: String) {
         context.dataStore.edit { prefs ->
             prefs[SESSION_GRACEFUL_SHUTDOWN] = graceful
             prefs[SESSION_SHUTDOWN_REASON] = reason
             prefs[SESSION_SERVICE_STARTED] = false
+            prefs[SESSION_FOREGROUND_PROMOTED] = false
+            prefs[SESSION_PROJECTION_INITIALIZED] = false
+            prefs[SESSION_FLOATING_CREATED] = false
+            prefs[SESSION_LAST_ACTION_STAGE] = "STOPPED"
         }
     }
     suspend fun updateSessionActivationTime(value: Long) {
@@ -254,12 +279,38 @@ class PreferencesRepository(private val context: Context) {
         prefs[FALLBACK_PRIMARY_PROVIDER] ?: "Google Gemini"
     }
 
-    val geminiModelFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[GEMINI_MODEL] ?: "gemini-3.1-flash-lite"
+    val geminiSettingsFlow: Flow<GeminiSettings> = context.dataStore.data.map { prefs ->
+        GeminiSettings(
+            model = GeminiUrlHelper.currentModel(prefs[GEMINI_MODEL] ?: GeminiUrlHelper.DEFAULT_MODEL),
+            baseUrl = prefs[GEMINI_BASE_URL] ?: GeminiUrlHelper.DEFAULT_BASE_URL,
+            effort = GeminiEffort.fromPreference(prefs[GEMINI_EFFORT])
+        )
     }
 
-    val geminiBaseUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[GEMINI_BASE_URL] ?: "https://generativelanguage.googleapis.com/v1beta"
+    val geminiModelFlow = geminiSettingsFlow.map { it.model }
+    val geminiEffortFlow = geminiSettingsFlow.map { it.effort }
+    val geminiBaseUrlFlow = geminiSettingsFlow.map { it.baseUrl }
+
+    suspend fun saveSettings(changes: Map<Preferences.Key<*>, Any>) {
+        val validated = changes.toMutableMap()
+        (validated[GEMINI_MODEL] as? String)?.let {
+            validated[GEMINI_MODEL] = GeminiUrlHelper.currentModel(GeminiUrlHelper.normalizeModel(it))
+        }
+        (validated[GEMINI_BASE_URL] as? String)?.let {
+            validated[GEMINI_BASE_URL] = GeminiUrlHelper.normalizeBaseUrl(it)
+        }
+        val attempts = validated[MAX_KEY_ATTEMPTS] as? Int
+        require(attempts == null || attempts in 1..10) { "Jumlah percobaan key harus 1–10." }
+        val cooldown = validated[COOLDOWN_DURATION_SEC] as? Int
+        require(cooldown == null || cooldown >= 0) { "Cooldown harus nol atau lebih." }
+
+        context.dataStore.edit { prefs ->
+            for ((key, value) in validated) {
+                @Suppress("UNCHECKED_CAST")
+                prefs[key as Preferences.Key<Any>] = value
+            }
+            if (KEY_STRATEGY in validated) prefs[KEY_STRATEGY_MIGRATED] = true
+        }
     }
 
     val geminiKeySlotsMetadataFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -650,6 +701,7 @@ class PreferencesRepository(private val context: Context) {
             // model and base URL
             prefs.remove(GEMINI_MODEL)
             prefs.remove(GEMINI_BASE_URL)
+            prefs.remove(GEMINI_EFFORT)
 
             // timeout settings & limits
             prefs.remove(DISMISS_TIMEOUT_SEC)

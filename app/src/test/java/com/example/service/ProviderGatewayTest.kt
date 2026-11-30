@@ -35,6 +35,35 @@ class ProviderGatewayTest {
     }
 
     @Test
+    fun thinkingLevelMatchesSupportedModelAndEffort() {
+        val context = AnalysisRequestContext(
+            AiProvider.GEMINI, GeminiUrlHelper.DEFAULT_MODEL, GeminiUrlHelper.DEFAULT_BASE_URL,
+            byteArrayOf(1), 1, 1, 0
+        )
+        fun config(request: AnalysisRequestContext) =
+            org.json.JSONObject(buildGeminiImageRequestJson(request, "AQ==")).getJSONObject("generationConfig")
+
+        assertEquals("HIGH", config(context).getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        for (effort in GeminiEffort.entries) {
+            assertEquals(effort.name, config(context.copy(effort = effort))
+                .getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        }
+        assertNull(config(context.copy(requestedModel = "custom")).optJSONObject("thinkingConfig"))
+        assertNull(config(context.copy(requestedModel = "gemini-3.8-flash", effort = GeminiEffort.MINIMAL))
+            .optJSONObject("thinkingConfig"))
+    }
+
+    @Test
+    fun responseSkipsThoughtAndJoinsAnswerParts() {
+        val response = """{"candidates":[{"content":{"parts":[
+            {"thought":true,"text":"hidden"},
+            {"text":"answer "},
+            {"text":"part two"}
+        ]}}]}"""
+        assertEquals("answer part two", ResponseParser.extractGeminiText(response))
+    }
+
+    @Test
     fun testDiagnosticsStateFlowUpdatesCorrectly() {
         val initialDiag = ProviderGateway.diagnosticsFlow.value
         assertEquals("NONE", initialDiag.stage)

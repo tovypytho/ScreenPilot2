@@ -156,7 +156,8 @@ class ExampleRobolectricTest {
 
         val threadAfter = threadField.get(service) as? android.os.HandlerThread
         assertNull("HandlerThread must be null after Service destroy", threadAfter)
-        assertFalse("HandlerThread must not be alive after Service destroy", thread.isAlive)
+        thread.join(1_000)
+        assertFalse("HandlerThread must terminate after Service destroy", thread.isAlive)
     }
 
     @Test
