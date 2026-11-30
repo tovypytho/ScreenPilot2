@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,35 @@ class KeyRotationPreferencesTest {
     }
 
     @Before fun clearPreferences() = runBlocking { context.dataStore.edit { it.clear() }; Unit }
+
+    @Test fun settingsSaveIsAtomicAndDoesNotReplaceSlotMetadata() = runBlocking {
+        context.dataStore.edit { prefs ->
+            prefs[PreferencesRepository.GEMINI_MODEL] = "gemini-3.1-flash-lite"
+            prefs[PreferencesRepository.GEMINI_KEY_SLOTS_METADATA] = "existing metadata"
+        }
+        assertEquals("gemini-3.5-flash-lite", repository.geminiModelFlow.first())
+        assertEquals(com.example.service.GeminiEffort.HIGH, repository.geminiEffortFlow.first())
+
+        val invalid = runCatching {
+            repository.saveSettings(mapOf(
+                PreferencesRepository.ESSAY_NOTIFICATION_ENABLED to true,
+                PreferencesRepository.GEMINI_BASE_URL to "https://"
+            ))
+        }
+        assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
+        assertFalse(repository.essayNotificationEnabledFlow.first())
+
+        repository.saveSettings(mapOf(
+            PreferencesRepository.ESSAY_NOTIFICATION_ENABLED to true,
+            PreferencesRepository.GEMINI_MODEL to " models/custom-model ",
+            PreferencesRepository.GEMINI_EFFORT to "LOW"
+        ))
+        val reopened = PreferencesRepository(context)
+        assertEquals("custom-model", reopened.geminiModelFlow.first())
+        assertEquals(com.example.service.GeminiEffort.LOW, reopened.geminiEffortFlow.first())
+        assertEquals("existing metadata", reopened.geminiKeySlotsMetadataFlow.first())
+        assertTrue(reopened.essayNotificationEnabledFlow.first())
+    }
 
     @Test fun roundRobinReservesEachSlotBeforeRequest() = runBlocking {
         assertEquals(listOf("1", "2", "3"), repository.reserveKeyOrder(slots).map { it.id })
