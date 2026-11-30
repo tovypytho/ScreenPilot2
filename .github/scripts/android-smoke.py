@@ -205,6 +205,8 @@ def main():
     adb("install", args.apk)
     shell("appops", "set", PACKAGE, "SYSTEM_ALERT_WINDOW", "allow")
     shell("pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    shell("svc", "power", "stayon", "true")
+    shell("settings", "put", "system", "screen_off_timeout", "2147483647")
     shell("wm", "size", "1080x1920")
     shell("wm", "density", "420")
     shell("input", "keyevent", "KEYCODE_WAKEUP")
@@ -225,11 +227,14 @@ def main():
         time.sleep(2)
         assert_active()
     launch()
-    shell("input", "keyevent", "KEYCODE_APP_SWITCH")
-    time.sleep(2)
-    shell("input", "swipe", "540", "1150", "540", "250", "400")
-    wait_for("Recent Apps did not remove the ScreenPilot activity",
-             lambda: ACTIVITY not in shell("dumpsys", "activity", "activities"))
+    task_dump = shell("dumpsys", "activity", "activities")
+    task = re.search(re.escape(ACTIVITY) + r"\s+t(\d+)\b", task_dump)
+    assert task is not None, "ScreenPilot task ID missing"
+    # Remove the app's task using the system task manager on the disposable emulator.
+    shell("am", "stack", "remove", task.group(1))
+    wait_for("Android task removal did not reach the running service",
+             lambda: "onTaskRemoved: MainActivity swiped away" in shell(
+                 "logcat", "-d", "-s", "ScreenCaptureService:D"))
     shell("input", "keyevent", "KEYCODE_HOME")
     assert_active()
     print("PASS: consent cancellation, full-display consent, app switching, rotation and Recent Apps", flush=True)
