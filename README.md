@@ -6,7 +6,7 @@
 
 Aplikasi Android native berbasis Kotlin dan Jetpack Compose.
 
-[![Build Android](https://github.com/tovypytho/ScreenPilot2/actions/workflows/android-build.yml/badge.svg)](https://github.com/tovypytho/ScreenPilot2/actions/workflows/android-build.yml)
+[![Build Android](https://github.com/tovypytho/ScreenPilot2/actions/workflows/android-build.yml/badge.svg?branch=main&event=push)](https://github.com/tovypytho/ScreenPilot2/actions/workflows/android-build.yml)
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 
@@ -73,20 +73,28 @@ Pada Android 15, sistem dapat menghentikan sesi perekaman layar ketika ponsel di
 | Android SDK | Compile SDK 36.1, target SDK 35 |
 | Android minimum | API 28 / Android 9 |
 
-Buka root proyek di Android Studio dan tunggu Gradle selesai melakukan sinkronisasi. Untuk validasi melalui terminal:
+Buka root proyek di Android Studio dan tunggu Gradle selesai melakukan sinkronisasi. Jalankan perintah yang sama dengan CI dari root proyek.
 
 ```bash
-./gradlew :app:compileDebugKotlin
-./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
-./gradlew :app:lintDebug
+./gradlew --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-APK debug berada di `app/build/outputs/apk/debug/app-debug.apk`. Workflow GitHub Actions menjalankan compile, unit test, build APK, dan lint, kemudian mengunggah APK sebagai artefak **ScreenPilot-debug-apk**.
+Di Windows, ganti `./gradlew` dengan `.\gradlew.bat`. APK debug tersedia di `app/build/outputs/apk/debug/app-debug.apk`.
+
+## GitHub Actions
+
+Workflow **Build ScreenPilot Android** berjalan untuk pull request ke `main`, push ke `main`, dan pemicu manual. Buka run yang berhasil di tab **Actions**, lalu unduh **ScreenPilot-debug-apk** dari bagian **Artifacts**. Laporan unit test dan lint yang dihasilkan tersedia di **ScreenPilot-build-reports**, termasuk saat pemeriksaan gagal.
 
 ## Catatan privasi
 
 API key dimasukkan saat aplikasi berjalan dan tidak perlu ditaruh di source, `.env`, `BuildConfig`, atau `local.properties`. Jawaban essay masuk ke clipboard Android dan riwayat aplikasi. Jika opsi penyimpanan screenshot dinyalakan, hasil tangkapan juga disimpan ke galeri sesuai pengaturan aplikasi.
+
+## Laporan pengembangan
+
+- [Penanganan notifikasi essay di Android 15](docs/SCREENPILOT_ANDROID15_NOTIFICATION_FIX.md)
+- [Implementasi jawaban essay](docs/SCREENPILOT_FINAL_EDIT_REPORT.md)
+- [Implementasi pilihan ganda dengan beberapa jawaban](docs/SCREENPILOT_MULTISELECT_FEATURE_REPORT.md)
+- [Catatan validasi terdahulu](docs/VALIDATION_NOTES.md)
 
 ---
 
