@@ -63,7 +63,7 @@ ScreenPilot memakai MediaProjection dan foreground service selama sesi tangkapan
 3. Berikan izin **tampilan di atas aplikasi lain** dan setujui dialog **perekaman layar** saat mengaktifkan ScreenPilot. Pada Android 13 ke atas, berikan izin notifikasi jika ingin menerima notifikasi essay.
 4. Ketuk bubble untuk soal pada satu layar, atau tekan lama dua kali untuk soal bertahap. Untuk essay, buka kolom jawaban tujuan lalu **Paste/Tempel**.
 
-Pada Android 15, sistem dapat menghentikan sesi perekaman layar ketika ponsel dikunci atau pengguna menghentikan berbagi layar. Jika itu terjadi, buka aplikasi dan aktifkan sesi baru.
+Pada Android 15 ke atas, ScreenPilot mengakhiri sesi saat layar padam. Jika sesi berakhir atau berbagi layar dihentikan dari sistem, buka aplikasi dan aktifkan sesi baru.
 
 ## Build dari source
 

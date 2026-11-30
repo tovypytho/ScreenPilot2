@@ -7,7 +7,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -317,6 +319,14 @@ class ScreenCaptureService : Service() {
     }
     private var healthWatcherJob: kotlinx.coroutines.Job? = null
     private var sessionStartRequested = false
+    private var screenOffReceiverRegistered = false
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF && sessionStartRequested) {
+                requestServiceStop("SCREEN_OFF")
+            }
+        }
+    }
     private var mediaProjectionCallback: MediaProjection.Callback? = null
     private val shutdownInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
     private val cleanupCompleted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -415,6 +425,10 @@ class ScreenCaptureService : Service() {
         imageHandlerThread = thread
         imageHandler = Handler(thread.looper)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
+            screenOffReceiverRegistered = true
+        }
         observePreferences()
 
         serviceScope.launch {
@@ -2649,6 +2663,10 @@ class ScreenCaptureService : Service() {
         }
         Log.d(TAG, "Performing resource cleanup: reason = $reason")
 
+        if (screenOffReceiverRegistered) {
+            unregisterReceiver(screenOffReceiver)
+            screenOffReceiverRegistered = false
+        }
         ProviderGateway.cancelActiveCall()
         serviceScope.coroutineContext.cancelChildren()
         isServiceActive.value = false
