@@ -130,12 +130,14 @@ jobs:
           trap 'rm -rf -- "$work_dir"' EXIT
           umask 077
           printf '%s' "$SCREENPILOT_KEYSTORE" | base64 --decode > "$work_dir/signing.p12"
-          build_tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f -printf '%h\n' | sort -V | tail -n 1)"
+          build_tools="$ANDROID_HOME/build-tools/36.1.0"
           "$build_tools/apksigner" sign --ks "$work_dir/signing.p12" --ks-key-alias screenpilot \
             --ks-pass env:SCREENPILOT_KEY_PASSWORD --key-pass env:SCREENPILOT_KEY_PASSWORD \
             --out "$work_dir/ScreenPilot.apk" ci-apk/app-debug.apk
-          certs="$("$build_tools/apksigner" verify --print-certs "$work_dir/ScreenPilot.apk")"
-          digest="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' <<< "$certs")"
+          certs="$("$build_tools/apksigner" verify --print-certs-pem "$work_dir/ScreenPilot.apk")"
+          printf '%s\n' "$certs"
+          [[ "$(grep -c -- '-----BEGIN CERTIFICATE-----' <<< "$certs")" == 1 ]]
+          digest="$(openssl x509 -outform DER <<< "$certs" | sha256sum | cut -d ' ' -f 1)"
           if [[ "$digest" != "$SCREENPILOT_CERT_SHA256" ]]; then
             echo "::error::Unexpected signing certificate digest: $digest"
             exit 1
