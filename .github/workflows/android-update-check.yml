@@ -43,8 +43,9 @@ jobs:
             "$apk_dir/apksigner" verify --print-certs "$directory/ScreenPilot.apk" |
               awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' > "$directory/fingerprint"
             test -s "$directory/fingerprint"
-            "$apk_dir/aapt" dump badging "$directory/ScreenPilot.apk" |
-              sed -n "s/^package: name='com\.aistudio\.screenpilot\.wpxvzl' versionCode='\([0-9]*\)'.*/\1/p" > "$directory/version"
+            local analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+            [[ "$("$analyzer" manifest application-id "$directory/ScreenPilot.apk")" == com.aistudio.screenpilot.wpxvzl ]]
+            "$analyzer" manifest version-code "$directory/ScreenPilot.apk" > "$directory/version"
             test -s "$directory/version"
           }
           fetch_apk "$PREVIOUS_RUN" previous

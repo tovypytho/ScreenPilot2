@@ -136,11 +136,18 @@ jobs:
             --out "$work_dir/ScreenPilot.apk" ci-apk/app-debug.apk
           certs="$("$build_tools/apksigner" verify --print-certs "$work_dir/ScreenPilot.apk")"
           digest="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' <<< "$certs")"
-          test "$digest" = "$SCREENPILOT_CERT_SHA256"
-          metadata="$("$build_tools/aapt" dump badging "$work_dir/ScreenPilot.apk")"
-          test "$(sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)'.*/\1 \2/p" <<< "$metadata")" = \
-            "com.aistudio.screenpilot.wpxvzl $((1000 + GITHUB_RUN_NUMBER))"
-          grep -qx 'application-debuggable' <<< "$metadata"
+          if [[ "$digest" != "$SCREENPILOT_CERT_SHA256" ]]; then
+            echo "::error::Unexpected signing certificate digest: $digest"
+            exit 1
+          fi
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          package_id="$("$analyzer" manifest application-id "$work_dir/ScreenPilot.apk")"
+          version_code="$("$analyzer" manifest version-code "$work_dir/ScreenPilot.apk")"
+          debuggable="$("$analyzer" manifest debuggable "$work_dir/ScreenPilot.apk")"
+          printf 'APK package=%s versionCode=%s debuggable=%s\n' "$package_id" "$version_code" "$debuggable"
+          [[ "$package_id" == com.aistudio.screenpilot.wpxvzl ]]
+          [[ "$version_code" == "$((1000 + GITHUB_RUN_NUMBER))" ]]
+          [[ "$debuggable" == true ]]
           mv -- "$work_dir/ScreenPilot.apk" ScreenPilot.apk
 
       - name: Upload update APK
