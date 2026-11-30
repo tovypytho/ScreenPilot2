@@ -36,17 +36,17 @@ class KeyRotationPreferencesTest {
 
         val invalid = runCatching {
             repository.saveSettings(mapOf(
-                PreferencesRepository.ESSAY_NOTIFICATION_ENABLED to true,
-                PreferencesRepository.GEMINI_BASE_URL to "https://"
+                Pair(PreferencesRepository.ESSAY_NOTIFICATION_ENABLED, true),
+                Pair(PreferencesRepository.GEMINI_BASE_URL, "https://")
             ))
         }
         assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
         assertFalse(repository.essayNotificationEnabledFlow.first())
 
         repository.saveSettings(mapOf(
-            PreferencesRepository.ESSAY_NOTIFICATION_ENABLED to true,
-            PreferencesRepository.GEMINI_MODEL to " models/custom-model ",
-            PreferencesRepository.GEMINI_EFFORT to "LOW"
+            Pair(PreferencesRepository.ESSAY_NOTIFICATION_ENABLED, true),
+            Pair(PreferencesRepository.GEMINI_MODEL, " models/custom-model "),
+            Pair(PreferencesRepository.GEMINI_EFFORT, "LOW")
         ))
         val reopened = PreferencesRepository(context)
         assertEquals("custom-model", reopened.geminiModelFlow.first())
