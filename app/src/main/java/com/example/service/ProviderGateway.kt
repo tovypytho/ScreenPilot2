@@ -51,7 +51,8 @@ data class AnalysisRequestContext(
     val imageHeightPart2: Int = 0,
     var prebuiltJsonRequest: String? = null,
     var preparedRequestBody: RequestBody? = null,
-    var requestBodySizeBytes: Long = 0L
+    var requestBodySizeBytes: Long = 0L,
+    val effort: GeminiEffort = GeminiEffort.default
 )
 
 data class SuccessfulGeminiResult(
@@ -143,8 +144,10 @@ internal fun buildGeminiImageRequestJson(
             })
         })
         put("generationConfig", JSONObject().apply {
-            put("temperature", 0)
-            put("candidateCount", 1)
+            val supported = GeminiEffort.supportedBy(context.requestedModel)
+            if (context.effort in supported) {
+                put("thinkingConfig", JSONObject().put("thinkingLevel", context.effort.name))
+            }
             put("response_mime_type", "application/json")
             put("response_schema", JSONObject().apply {
                 put("type", "OBJECT")
@@ -245,7 +248,6 @@ object GeminiProviderClient {
                 })
             })
             put("generationConfig", JSONObject().apply {
-                put("temperature", 0.0)
                 put("maxOutputTokens", 20)
             })
         }

@@ -30,7 +30,12 @@ object GeminiKeyChecker {
         return try {
             val requestJson = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Reply OK")))))
-                put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", 128))
+                put("generationConfig", JSONObject().apply {
+                    put("maxOutputTokens", 128)
+                    if (GeminiEffort.MINIMAL in GeminiEffort.supportedBy(model)) {
+                        put("thinkingConfig", JSONObject().put("thinkingLevel", GeminiEffort.MINIMAL.name))
+                    }
+                })
             }
             val request = Request.Builder()
                 .url(GeminiUrlHelper.buildEndpoint(baseUrl, model))

@@ -1,8 +1,14 @@
 package com.example.service
 
-import java.net.URLEncoder
+import java.net.URI
 
 object GeminiUrlHelper {
+    const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+    fun currentModel(model: String): String =
+        if (model.trim().removePrefix("models/") == "gemini-3.1-flash-lite") DEFAULT_MODEL else model
+
     
     fun normalizeBaseUrl(baseUrl: String): String {
         val trimmed = baseUrl.trim()
@@ -16,7 +22,10 @@ object GeminiUrlHelper {
         while (normalized.endsWith("/")) {
             normalized = normalized.dropLast(1)
         }
-        if (normalized.contains("?") || normalized.contains("#")) {
+        val uri = runCatching { URI(normalized) }.getOrNull()
+        if (uri?.host.isNullOrEmpty() || uri?.userInfo != null ||
+            uri?.rawQuery != null || uri?.rawFragment != null
+        ) {
             throw IllegalArgumentException("Invalid Gemini base URL.")
         }
         if (normalized.contains("/models/")) {
@@ -42,7 +51,7 @@ object GeminiUrlHelper {
         } else {
             trimmed
         }
-        if (cleanModel.contains("/") || cleanModel.contains(":") || cleanModel.contains("?") || cleanModel.contains("#") || cleanModel.contains("..")) {
+        if (!cleanModel.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) || cleanModel.contains("..")) {
             throw IllegalArgumentException("Invalid Gemini model setting.")
         }
         return cleanModel

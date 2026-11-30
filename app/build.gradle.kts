@@ -13,8 +13,9 @@ android {
     applicationId = "com.aistudio.screenpilot.wpxvzl"
     minSdk = 28
     targetSdk = 35
-    versionCode = 2
-    versionName = "1.1"
+    versionCode = providers.gradleProperty("screenpilotVersionCode").orNull
+      ?.toInt()?.also { require(it in 3..2_100_000_000) } ?: 3
+    versionName = "1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

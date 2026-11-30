@@ -40,12 +40,12 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Build debug APK, run unit tests, and lint
-        run: ./gradlew --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        run: ./gradlew --continue -PscreenpilotVersionCode="$((1000 + GITHUB_RUN_NUMBER))" :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 
-      - name: Upload ScreenPilot APK
+      - name: Upload CI test APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ScreenPilot-debug-apk
+          name: ScreenPilot-ci-test-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -59,3 +59,52 @@ jobs:
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
+
+  sign:
+    name: Sign and verify update APK
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-signing
+
+    steps:
+      - name: Download tested APK
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ScreenPilot-ci-test-apk
+          path: ci-apk
+
+      - name: Sign and verify APK
+        env:
+          SCREENPILOT_KEYSTORE: ${{ secrets.SCREENPILOT_KEYSTORE }}
+          SCREENPILOT_KEY_PASSWORD: ${{ secrets.SCREENPILOT_KEY_PASSWORD }}
+          SCREENPILOT_CERT_SHA256: ${{ vars.SCREENPILOT_CERT_SHA256 }}
+        shell: bash
+        run: |
+          : "${SCREENPILOT_KEYSTORE:?Missing signing keystore}"
+          : "${SCREENPILOT_KEY_PASSWORD:?Missing signing password}"
+          : "${SCREENPILOT_CERT_SHA256:?Missing expected certificate digest}"
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$work_dir"' EXIT
+          umask 077
+          printf '%s' "$SCREENPILOT_KEYSTORE" | base64 --decode > "$work_dir/signing.p12"
+          build_tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f -printf '%h\n' | sort -V | tail -n 1)"
+          "$build_tools/apksigner" sign --ks "$work_dir/signing.p12" --ks-key-alias screenpilot \
+            --ks-pass env:SCREENPILOT_KEY_PASSWORD --key-pass env:SCREENPILOT_KEY_PASSWORD \
+            --out "$work_dir/ScreenPilot.apk" ci-apk/app-debug.apk
+          certs="$("$build_tools/apksigner" verify --print-certs "$work_dir/ScreenPilot.apk")"
+          digest="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' <<< "$certs")"
+          test "$digest" = "$SCREENPILOT_CERT_SHA256"
+          metadata="$("$build_tools/aapt" dump badging "$work_dir/ScreenPilot.apk")"
+          test "$(sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)'.*/\1 \2/p" <<< "$metadata")" = \
+            "com.aistudio.screenpilot.wpxvzl $((1000 + GITHUB_RUN_NUMBER))"
+          grep -qx 'application-debuggable' <<< "$metadata"
+          mv -- "$work_dir/ScreenPilot.apk" ScreenPilot.apk
+
+      - name: Upload update APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ScreenPilot-debug-update
+          path: ScreenPilot.apk
+          if-no-files-found: error

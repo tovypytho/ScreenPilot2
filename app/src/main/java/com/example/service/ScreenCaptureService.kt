@@ -89,6 +89,7 @@ import com.example.data.GeminiKeySlot
 import com.example.data.GeminiKeySlotSerializer
 import com.example.data.GeminiKeyHealth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -131,6 +132,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "extra_result_data"
 
         val isServiceActive = MutableStateFlow(false)
+        val isStarting = MutableStateFlow(false)
         val lastError = MutableStateFlow<String?>(null)
         val isLocating = MutableStateFlow(false)
         const val ACTION_CANCEL_STAGED = "com.example.action.CANCEL_STAGED"
@@ -314,6 +316,8 @@ class ScreenCaptureService : Service() {
         }
     }
     private var healthWatcherJob: kotlinx.coroutines.Job? = null
+    private var sessionStartRequested = false
+    private var mediaProjectionCallback: MediaProjection.Callback? = null
     private val shutdownInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
     private val cleanupCompleted = java.util.concurrent.atomic.AtomicBoolean(false)
     private var locateJob: kotlinx.coroutines.Job? = null
@@ -535,63 +539,46 @@ class ScreenCaptureService : Service() {
         }
 
         if (action == ACTION_START) {
-            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, -1)
+            if (sessionStartRequested || shutdownInProgress.get()) return START_NOT_STICKY
+            sessionStartRequested = true
+            isStarting.value = true
+
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
             val resultData = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
-
-            if (resultCode == Activity.RESULT_OK && resultData != null) {
-                val sessionId = java.util.UUID.randomUUID().toString()
-                serviceScope.launch {
-                    preferencesRepository.updateSessionId(sessionId)
-                    preferencesRepository.updateSessionActivationTime(System.currentTimeMillis())
-                    preferencesRepository.updateSessionServiceStarted(true)
-                    preferencesRepository.updateSessionGracefulShutdown(false)
-                    preferencesRepository.updateSessionShutdownReason("")
-                    preferencesRepository.updateSessionForegroundPromoted(false)
-                    preferencesRepository.updateSessionProjectionInitialized(false)
-                    preferencesRepository.updateSessionFloatingCreated(false)
-                    preferencesRepository.updateSessionLastActionStage("STARTING")
-                    preferencesRepository.updateSessionLastHealthyTime(System.currentTimeMillis())
-                }
-
-                startForegroundWithNotification()
-                serviceScope.launch {
-                    preferencesRepository.updateSessionForegroundPromoted(true)
-                    val success = initializeMediaProjection(resultCode, resultData)
-                    if (success) {
-                        preferencesRepository.updateSessionProjectionInitialized(true)
-                        showFloatingButton()
-                        preferencesRepository.updateSessionFloatingCreated(true)
-                        isServiceActive.value = true
-                        lastError.value = null
-                        
-                        preferencesRepository.updateSessionLastActionStage("RUNNING")
-                        preferencesRepository.updateSessionLastHealthyTime(System.currentTimeMillis())
-                        
-                        startSessionHealthWatcher()
-                    } else {
-                        preferencesRepository.updateSessionGracefulShutdown(false)
-                        preferencesRepository.updateSessionShutdownReason("INITIALIZATION_FAILED")
-                        preferencesRepository.updateSessionServiceStarted(false)
-
-                        releaseVirtualDisplay()
-                        mediaProjection?.stop()
-                        mediaProjection = null
-
-                        lastError.value = "Failed to initialize screen capture"
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
-                    }
-                }
-            } else {
-                Log.e(TAG, "MediaProjection result code not OK or null intent data")
+            if (resultCode != Activity.RESULT_OK || resultData == null) {
                 lastError.value = "Screen capture permission denied"
-                serviceScope.launch {
-                    preferencesRepository.updateSessionGracefulShutdown(false)
-                    preferencesRepository.updateSessionShutdownReason("PROJECTION_PERMISSION_DENIED")
-                    preferencesRepository.updateSessionServiceStarted(false)
-                }
-                stopSelf()
+                requestServiceStop("PROJECTION_PERMISSION_DENIED", graceful = false)
                 return START_NOT_STICKY
+            }
+
+            try {
+                startForegroundWithNotification()
+            } catch (e: SecurityException) {
+                Log.w(TAG, "MediaProjection foreground promotion rejected", e)
+                lastError.value = "Screen capture permission denied"
+                requestServiceStop("FOREGROUND_PROMOTION_FAILED", graceful = false)
+                return START_NOT_STICKY
+            }
+            serviceScope.launch {
+                try {
+                    preferencesRepository.startSessionJournal(java.util.UUID.randomUUID().toString())
+                } catch (e: java.io.IOException) {
+                    Log.w(TAG, "Unable to write session diagnostics", e)
+                }
+                if (shutdownInProgress.get()) return@launch
+                if (!initializeMediaProjection(resultCode, resultData)) {
+                    lastError.value = "Failed to initialize screen capture"
+                    requestServiceStop("INITIALIZATION_FAILED", graceful = false)
+                    return@launch
+                }
+                if (shutdownInProgress.get()) return@launch
+                isServiceActive.value = true
+                isStarting.value = false
+                lastError.value = null
+                showFloatingButton()
+                startSessionHealthWatcher()
+                preferencesRepository.updateSessionProjectionInitialized(true)
+                updateJournalStage("RUNNING")
             }
         }
 
@@ -662,6 +649,7 @@ class ScreenCaptureService : Service() {
                 }
             }
             mediaProjection?.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+            mediaProjectionCallback = projectionCallback
 
             val vDisplaySuccess = createInitialVirtualDisplay()
             if (!vDisplaySuccess) {
@@ -1128,6 +1116,7 @@ class ScreenCaptureService : Service() {
                         windowManager.addView(composeView, params)
                         floatingButtonParams = params
                         floatingButtonView = composeView
+                        serviceScope.launch { preferencesRepository.updateSessionFloatingCreated(true) }
                     } catch (e: Exception) {
                         try {
                             composeView.disposeComposition()
@@ -1573,6 +1562,7 @@ class ScreenCaptureService : Service() {
                 provider = AiProvider.GEMINI,
                 requestedModel = selectedModel,
                 normalizedBaseUrl = geminiBaseUrl,
+                effort = preferencesRepository.geminiEffortFlow.first(),
                 jpegBytes = firstImage.jpegBytes,
                 imageWidth = firstImage.width,
                 imageHeight = firstImage.height,
@@ -1655,6 +1645,7 @@ class ScreenCaptureService : Service() {
                 provider = AiProvider.GEMINI,
                 requestedModel = selectedModel,
                 normalizedBaseUrl = geminiBaseUrl,
+                effort = preferencesRepository.geminiEffortFlow.first(),
                 jpegBytes = prepared.apiJpegBytes,
                 imageWidth = prepared.width,
                 imageHeight = prepared.height,
@@ -2635,7 +2626,7 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun requestServiceStop(reason: String = "USER_STOP") {
+    private fun requestServiceStop(reason: String = "USER_STOP", graceful: Boolean = true) {
         if (shutdownInProgress.getAndSet(true)) {
             Log.d(TAG, "requestServiceStop: Shutdown already in progress, skipping")
             return
@@ -2643,7 +2634,7 @@ class ScreenCaptureService : Service() {
         Log.d(TAG, "requestServiceStop: Stopping ScreenCaptureService, reason = $reason")
         terminalShutdownReason = reason
 
-        writeShutdownJournal(true, reason)
+        writeShutdownJournal(graceful, reason)
 
         performCleanup(reason)
 
@@ -2659,7 +2650,9 @@ class ScreenCaptureService : Service() {
         Log.d(TAG, "Performing resource cleanup: reason = $reason")
 
         ProviderGateway.cancelActiveCall()
+        serviceScope.coroutineContext.cancelChildren()
         isServiceActive.value = false
+        isStarting.value = false
         locateJob?.cancel()
         isLocating.value = false
         healthWatcherJob?.cancel()
@@ -2676,6 +2669,8 @@ class ScreenCaptureService : Service() {
 
         releaseVirtualDisplay()
 
+        mediaProjectionCallback?.let { mediaProjection?.unregisterCallback(it) }
+        mediaProjectionCallback = null
         mediaProjection?.stop()
         mediaProjection = null
 

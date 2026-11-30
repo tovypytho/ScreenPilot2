@@ -93,7 +93,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import androidx.datastore.preferences.core.Preferences
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.service.GeminiEffort
+import com.example.service.GeminiUrlHelper
 import java.util.concurrent.TimeUnit
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -265,47 +271,62 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
         HistoryRepository(AppDatabase.getDatabase(context).historyDao())
     }
 
-    // Collect settings flows
-    val saveScreenshots by preferencesRepository.saveScreenshotsFlow.collectAsState(initial = true)
-    val buttonOpacity by preferencesRepository.buttonOpacityFlow.collectAsState(initial = 0.10f)
-    val buttonSizeDp by preferencesRepository.buttonSizeDpFlow.collectAsState(initial = 36)
-    val lockPosition by preferencesRepository.lockPositionFlow.collectAsState(initial = true)
-    val dismissTimeoutSec by preferencesRepository.dismissTimeoutSecFlow.collectAsState(initial = 8)
-    val displayErrorSymbol by preferencesRepository.displayErrorSymbolFlow.collectAsState(initial = false)
-    val stagedStatusBackground by preferencesRepository.stagedStatusBackgroundFlow.collectAsState(initial = "None")
+    val draft = remember { mutableStateMapOf<Preferences.Key<*>, Any>() }
+    var savingSettings by remember { mutableStateOf(false) }
+    var settingsError by remember { mutableStateOf<String?>(null) }
+    var attemptsInput by remember { mutableStateOf<String?>(null) }
+    var cooldownInput by remember { mutableStateOf<String?>(null) }
+    fun <T : Any> setting(key: Preferences.Key<T>, stored: T): T {
+        @Suppress("UNCHECKED_CAST")
+        return draft[key] as T? ?: stored
+    }
 
-    val popupSizePercent by preferencesRepository.popupSizePercentFlow.collectAsState(initial = 0.75f)
-    val popupFontSizeSp by preferencesRepository.popupFontSizeSpFlow.collectAsState(initial = 30)
-    val popupFontWeight by preferencesRepository.popupFontWeightFlow.collectAsState(initial = "Semi Bold")
-    val popupBgOpacity by preferencesRepository.popupBgOpacityFlow.collectAsState(initial = 0.78f)
-    val popupTextOpacity by preferencesRepository.popupTextOpacityFlow.collectAsState(initial = 1.0f)
-    val popupCornerRadius by preferencesRepository.popupCornerRadiusDpFlow.collectAsState(initial = 20)
-    val popupPaddingHorizontal by preferencesRepository.popupPaddingHorizontalDpFlow.collectAsState(initial = 22)
-    val popupPaddingVertical by preferencesRepository.popupPaddingVerticalDpFlow.collectAsState(initial = 12)
-    val popupBottomOffset by preferencesRepository.popupBottomOffsetDpFlow.collectAsState(initial = 120)
-    val popupStyle by preferencesRepository.popupStyleFlow.collectAsState(initial = "Compact Rounded")
-    val popupBgTheme by preferencesRepository.popupBgThemeFlow.collectAsState(initial = "Dark")
-    val popupTextColor by preferencesRepository.popupTextColorFlow.collectAsState(initial = "White")
-    val popupShowConfidence by preferencesRepository.popupShowConfidenceFlow.collectAsState(initial = false)
+    // Collect settings flows
+    val saveScreenshots = setting(PreferencesRepository.SAVE_SCREENSHOTS, preferencesRepository.saveScreenshotsFlow.collectAsState(initial = true).value)
+    val buttonOpacity = setting(PreferencesRepository.BUTTON_OPACITY, preferencesRepository.buttonOpacityFlow.collectAsState(initial = 0.10f).value)
+    val buttonSizeDp = setting(PreferencesRepository.BUTTON_SIZE_DP, preferencesRepository.buttonSizeDpFlow.collectAsState(initial = 36).value)
+    val lockPosition = setting(PreferencesRepository.LOCK_POSITION, preferencesRepository.lockPositionFlow.collectAsState(initial = true).value)
+    val dismissTimeoutSec = setting(PreferencesRepository.DISMISS_TIMEOUT_SEC, preferencesRepository.dismissTimeoutSecFlow.collectAsState(initial = 8).value)
+    val displayErrorSymbol = setting(PreferencesRepository.DISPLAY_ERROR_SYMBOL, preferencesRepository.displayErrorSymbolFlow.collectAsState(initial = false).value)
+    val stagedStatusBackground = setting(PreferencesRepository.STAGED_STATUS_BACKGROUND, preferencesRepository.stagedStatusBackgroundFlow.collectAsState(initial = "None").value)
+
+    val popupSizePercent = setting(PreferencesRepository.POPUP_SIZE_PERCENT, preferencesRepository.popupSizePercentFlow.collectAsState(initial = 0.75f).value)
+    val popupFontSizeSp = setting(PreferencesRepository.POPUP_FONT_SIZE_SP, preferencesRepository.popupFontSizeSpFlow.collectAsState(initial = 30).value)
+    val popupFontWeight = setting(PreferencesRepository.POPUP_FONT_WEIGHT, preferencesRepository.popupFontWeightFlow.collectAsState(initial = "Semi Bold").value)
+    val popupBgOpacity = setting(PreferencesRepository.POPUP_BG_OPACITY, preferencesRepository.popupBgOpacityFlow.collectAsState(initial = 0.78f).value)
+    val popupTextOpacity = setting(PreferencesRepository.POPUP_TEXT_OPACITY, preferencesRepository.popupTextOpacityFlow.collectAsState(initial = 1.0f).value)
+    val popupCornerRadius = setting(PreferencesRepository.POPUP_CORNER_RADIUS_DP, preferencesRepository.popupCornerRadiusDpFlow.collectAsState(initial = 20).value)
+    val popupPaddingHorizontal = setting(PreferencesRepository.POPUP_PADDING_HORIZONTAL_DP, preferencesRepository.popupPaddingHorizontalDpFlow.collectAsState(initial = 22).value)
+    val popupPaddingVertical = setting(PreferencesRepository.POPUP_PADDING_VERTICAL_DP, preferencesRepository.popupPaddingVerticalDpFlow.collectAsState(initial = 12).value)
+    val popupBottomOffset = setting(PreferencesRepository.POPUP_BOTTOM_OFFSET_DP, preferencesRepository.popupBottomOffsetDpFlow.collectAsState(initial = 120).value)
+    val popupStyle = setting(PreferencesRepository.POPUP_STYLE, preferencesRepository.popupStyleFlow.collectAsState(initial = "Compact Rounded").value)
+    val popupBgTheme = setting(PreferencesRepository.POPUP_BG_THEME, preferencesRepository.popupBgThemeFlow.collectAsState(initial = "Dark").value)
+    val popupTextColor = setting(PreferencesRepository.POPUP_TEXT_COLOR, preferencesRepository.popupTextColorFlow.collectAsState(initial = "White").value)
+    val popupShowConfidence = setting(PreferencesRepository.POPUP_SHOW_CONFIDENCE, preferencesRepository.popupShowConfidenceFlow.collectAsState(initial = false).value)
 
     val aiProvider by preferencesRepository.aiProviderFlow.collectAsState(initial = "Google Gemini Direct")
     val fallbackPrimaryProvider by preferencesRepository.fallbackPrimaryProviderFlow.collectAsState(initial = "Google Gemini")
-    val geminiModel by preferencesRepository.geminiModelFlow.collectAsState(initial = "gemini-3.1-flash-lite")
-    val geminiBaseUrl by preferencesRepository.geminiBaseUrlFlow.collectAsState(initial = "https://generativelanguage.googleapis.com/v1beta")
+    val geminiModel by preferencesRepository.geminiModelFlow.collectAsState(initial = GeminiUrlHelper.DEFAULT_MODEL)
+    val geminiBaseUrl by preferencesRepository.geminiBaseUrlFlow.collectAsState(initial = GeminiUrlHelper.DEFAULT_BASE_URL)
 
-    val screenshotMaxDimension by preferencesRepository.screenshotMaxDimensionFlow.collectAsState(initial = 1200)
-    val apiJpegQuality by preferencesRepository.apiJpegQualityFlow.collectAsState(initial = 70)
-    val galleryJpegQuality by preferencesRepository.galleryJpegQualityFlow.collectAsState(initial = 90)
-    val historyLimit by preferencesRepository.historyLimitFlow.collectAsState(initial = 30)
+    val geminiEffort by preferencesRepository.geminiEffortFlow.collectAsState(initial = GeminiEffort.default)
+    val geminiModelInput = setting(PreferencesRepository.GEMINI_MODEL, geminiModel)
+    val geminiBaseUrlInput = setting(PreferencesRepository.GEMINI_BASE_URL, geminiBaseUrl)
+    val effortInput = GeminiEffort.fromPreference(setting(PreferencesRepository.GEMINI_EFFORT, geminiEffort.name))
+
+    val screenshotMaxDimension = setting(PreferencesRepository.SCREENSHOT_MAX_DIMENSION, preferencesRepository.screenshotMaxDimensionFlow.collectAsState(initial = 1200).value)
+    val apiJpegQuality = setting(PreferencesRepository.API_JPEG_QUALITY, preferencesRepository.apiJpegQualityFlow.collectAsState(initial = 70).value)
+    val galleryJpegQuality = setting(PreferencesRepository.GALLERY_JPEG_QUALITY, preferencesRepository.galleryJpegQualityFlow.collectAsState(initial = 90).value)
+    val historyLimit = setting(PreferencesRepository.HISTORY_LIMIT, preferencesRepository.historyLimitFlow.collectAsState(initial = 30).value)
 
     val geminiKeySlotsMetadata by preferencesRepository.geminiKeySlotsMetadataFlow.collectAsState(initial = "")
-    val keyStrategy by preferencesRepository.keyStrategyFlow.collectAsState(initial = "Round Robin")
-    val essayNotificationEnabled by preferencesRepository.essayNotificationEnabledFlow.collectAsState(initial = false)
+    val keyStrategy = setting(PreferencesRepository.KEY_STRATEGY, preferencesRepository.keyStrategyFlow.collectAsState(initial = "Round Robin").value)
+    val essayNotificationEnabled = setting(PreferencesRepository.ESSAY_NOTIFICATION_ENABLED, preferencesRepository.essayNotificationEnabledFlow.collectAsState(initial = false).value)
     val maxKeyAttempts by preferencesRepository.maxKeyAttemptsFlow.collectAsState(initial = 10)
     val cooldownDurationSec by preferencesRepository.cooldownDurationSecFlow.collectAsState(initial = 60)
-    val skipCoolingDown by preferencesRepository.skipCoolingDownFlow.collectAsState(initial = true)
-    val skipAuthFailed by preferencesRepository.skipAuthFailedFlow.collectAsState(initial = true)
-    val skipPermissionDenied by preferencesRepository.skipPermissionDeniedFlow.collectAsState(initial = true)
+    val skipCoolingDown = setting(PreferencesRepository.SKIP_COOLING_DOWN, preferencesRepository.skipCoolingDownFlow.collectAsState(initial = true).value)
+    val skipAuthFailed = setting(PreferencesRepository.SKIP_AUTH_FAILED, preferencesRepository.skipAuthFailedFlow.collectAsState(initial = true).value)
+    val skipPermissionDenied = setting(PreferencesRepository.SKIP_PERMISSION_DENIED, preferencesRepository.skipPermissionDeniedFlow.collectAsState(initial = true).value)
 
     // Active Session Journal states
     val sessionServiceStarted by preferencesRepository.sessionServiceStartedFlow.collectAsState(initial = false)
@@ -377,16 +398,25 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
         hasNotificationPermission = isGranted
     }
 
+    var capturePermissionPending by rememberSaveable { mutableStateOf(false) }
+    val serviceStarting by ScreenCaptureService.isStarting.collectAsState()
     val captureSessionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        capturePermissionPending = false
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val serviceIntent = Intent(context, ScreenCaptureService::class.java).apply {
                 action = ScreenCaptureService.ACTION_START
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
             }
-            ContextCompat.startForegroundService(context, serviceIntent)
+            try {
+                ContextCompat.startForegroundService(context, serviceIntent)
+            } catch (e: IllegalStateException) {
+                Toast.makeText(context, "Tidak dapat memulai tangkapan layar. Coba lagi.", Toast.LENGTH_SHORT).show()
+            } catch (e: SecurityException) {
+                Toast.makeText(context, "Akses tangkapan layar ditolak sistem.", Toast.LENGTH_SHORT).show()
+            }
         } else {
             Toast.makeText(context, "Screen capture permission denied", Toast.LENGTH_SHORT).show()
         }
@@ -405,25 +435,53 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         )
                     },
                     actions = {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 16.dp)
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFE1E1E5)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .border(2.dp, Color(0xFF44474E), shape = RoundedCornerShape(2.dp))
-                            )
-                        }
+                        TextButton(
+                            enabled = !savingSettings && (draft.isNotEmpty() || attemptsInput != null || cooldownInput != null),
+                            modifier = Modifier.testTag("save_settings_button"),
+                            onClick = {
+                                val changes = draft.toMap()
+                                val attempts = attemptsInput
+                                val cooldown = cooldownInput
+                                savingSettings = true
+                                settingsError = null
+                                coroutineScope.launch {
+                                    try {
+                                        val settings = changes.toMutableMap()
+                                        attempts?.let {
+                                            settings[PreferencesRepository.MAX_KEY_ATTEMPTS] =
+                                                requireNotNull(it.toIntOrNull()) { "Masukkan jumlah percobaan key yang valid." }
+                                        }
+                                        cooldown?.let {
+                                            settings[PreferencesRepository.COOLDOWN_DURATION_SEC] =
+                                                requireNotNull(it.toIntOrNull()) { "Masukkan cooldown yang valid." }
+                                        }
+                                        preferencesRepository.saveSettings(settings)
+                                        changes.forEach { (key, value) ->
+                                            if (draft[key] == value) draft.remove(key)
+                                        }
+                                        if (attemptsInput == attempts) attemptsInput = null
+                                        if (cooldownInput == cooldown) cooldownInput = null
+                                        Toast.makeText(context, "Pengaturan tersimpan", Toast.LENGTH_SHORT).show()
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: IllegalArgumentException) {
+                                        settingsError = e.message ?: "Periksa pengaturan yang diisi."
+                                    } catch (e: java.io.IOException) {
+                                        settingsError = "Pengaturan gagal disimpan. Coba lagi."
+                                    } finally {
+                                        savingSettings = false
+                                    }
+                                }
+                            }
+                        ) { Text("Simpan Pengaturan") }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color(0xFFFDFBFF)
                     )
                 )
+                settingsError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                }
                 HorizontalDivider(color = Color(0xFFE1E1E5), thickness = 1.dp)
             }
         }
@@ -683,8 +741,15 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                 }
 
                                 val mediaProjectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                                captureSessionLauncher.launch(mediaProjectionManager.createScreenCaptureIntent())
+                                val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                    mediaProjectionManager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                                } else {
+                                    mediaProjectionManager.createScreenCaptureIntent()
+                                }
+                                capturePermissionPending = true
+                                captureSessionLauncher.launch(captureIntent)
                             },
+                            enabled = !capturePermissionPending && !serviceStarting,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = CircleShape,
                             modifier = Modifier
@@ -728,18 +793,9 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Spacer(modifier = Modifier.height(14.dp))
 
                         // General Model & Base URL
-                        var geminiModelInput by remember { mutableStateOf(geminiModel) }
-                        LaunchedEffect(geminiModel) {
-                            geminiModelInput = geminiModel
-                        }
                         OutlinedTextField(
                             value = geminiModelInput,
-                            onValueChange = {
-                                geminiModelInput = it
-                                coroutineScope.launch {
-                                    preferencesRepository.setGeminiModel(it)
-                                }
-                            },
+                            onValueChange = { draft[PreferencesRepository.GEMINI_MODEL] = it },
                             label = { Text("Gemini Model") },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -748,18 +804,9 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        var geminiBaseUrlInput by remember { mutableStateOf(geminiBaseUrl) }
-                        LaunchedEffect(geminiBaseUrl) {
-                            geminiBaseUrlInput = geminiBaseUrl
-                        }
                         OutlinedTextField(
                             value = geminiBaseUrlInput,
-                            onValueChange = {
-                                geminiBaseUrlInput = it
-                                coroutineScope.launch {
-                                    preferencesRepository.setGeminiBaseUrl(it)
-                                }
-                            },
+                            onValueChange = { draft[PreferencesRepository.GEMINI_BASE_URL] = it },
                             label = { Text("Gemini Base URL") },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -767,6 +814,26 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
+
+                        Text("Effort Gemini", fontWeight = FontWeight.SemiBold)
+                        val supportedEfforts = GeminiEffort.supportedBy(GeminiUrlHelper.currentModel(geminiModelInput))
+                        if (supportedEfforts.isEmpty()) {
+                            Text("Model ini menggunakan effort bawaan penyedia.")
+                        } else {
+                            if (effortInput !in supportedEfforts) {
+                                Text("Pilih effort yang tersedia. Model memakai nilai bawaan sampai pilihan disimpan.")
+                            }
+                            supportedEfforts.forEach { level ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = effortInput == level,
+                                        onClick = { draft[PreferencesRepository.GEMINI_EFFORT] = level.name },
+                                        modifier = Modifier.testTag("gemini_effort_" + level.name.lowercase())
+                                    )
+                                    Text(level.label)
+                                }
+                            }
+                        }
 
                         var selectedSlotId by remember { mutableStateOf(1) }
                         var editedLabelTextLocal by remember { mutableStateOf("") }
@@ -1109,9 +1176,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        coroutineScope.launch {
-                                            preferencesRepository.setKeyStrategy(strategy)
-                                        }
+                                        draft[PreferencesRepository.KEY_STRATEGY] = strategy
                                     }
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1119,9 +1184,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                 RadioButton(
                                     selected = keyStrategy == strategy,
                                     onClick = {
-                                        coroutineScope.launch {
-                                            preferencesRepository.setKeyStrategy(strategy)
-                                        }
+                                        draft[PreferencesRepository.KEY_STRATEGY] = strategy
                                     }
                                 )
                                 Text(strategy, fontSize = 13.sp)
@@ -1141,22 +1204,9 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Max Key Attempts per Trigger:", fontSize = 13.sp)
-                            var attemptsInput by remember { mutableStateOf(maxKeyAttempts.toString()) }
-                            LaunchedEffect(maxKeyAttempts) {
-                                attemptsInput = maxKeyAttempts.toString()
-                            }
                             OutlinedTextField(
-                                value = attemptsInput,
-                                onValueChange = {
-                                    attemptsInput = it
-                                    it.toIntOrNull()?.let { attempts ->
-                                        if (attempts in 1..10) {
-                                            coroutineScope.launch {
-                                                preferencesRepository.setMaxKeyAttempts(attempts)
-                                            }
-                                        }
-                                    }
-                                },
+                                value = attemptsInput ?: maxKeyAttempts.toString(),
+                                onValueChange = { attemptsInput = it },
                                 modifier = Modifier.width(60.dp),
                                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp)
                             )
@@ -1171,22 +1221,9 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Cooldown Duration (sec):", fontSize = 13.sp)
-                            var cooldownInput by remember { mutableStateOf(cooldownDurationSec.toString()) }
-                            LaunchedEffect(cooldownDurationSec) {
-                                cooldownInput = cooldownDurationSec.toString()
-                            }
                             OutlinedTextField(
-                                value = cooldownInput,
-                                onValueChange = {
-                                    cooldownInput = it
-                                    it.toIntOrNull()?.let { cooldown ->
-                                        if (cooldown >= 0) {
-                                            coroutineScope.launch {
-                                                preferencesRepository.setCooldownDurationSec(cooldown)
-                                            }
-                                        }
-                                    }
-                                },
+                                value = cooldownInput ?: cooldownDurationSec.toString(),
+                                onValueChange = { cooldownInput = it },
                                 modifier = Modifier.width(80.dp),
                                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp)
                             )
@@ -1199,9 +1236,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             Checkbox(
                                 checked = skipCoolingDown,
                                 onCheckedChange = {
-                                    coroutineScope.launch {
-                                        preferencesRepository.setSkipCoolingDown(it)
-                                    }
+                                    draft[PreferencesRepository.SKIP_COOLING_DOWN] = it
                                 }
                             )
                             Text("Skip keys currently in cooldown", fontSize = 12.sp)
@@ -1211,9 +1246,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             Checkbox(
                                 checked = skipAuthFailed,
                                 onCheckedChange = {
-                                    coroutineScope.launch {
-                                        preferencesRepository.setSkipAuthFailed(it)
-                                    }
+                                    draft[PreferencesRepository.SKIP_AUTH_FAILED] = it
                                 }
                             )
                             Text("Skip keys with prior auth failures", fontSize = 12.sp)
@@ -1223,9 +1256,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             Checkbox(
                                 checked = skipPermissionDenied,
                                 onCheckedChange = {
-                                    coroutineScope.launch {
-                                        preferencesRepository.setSkipPermissionDenied(it)
-                                    }
+                                    draft[PreferencesRepository.SKIP_PERMISSION_DENIED] = it
                                 }
                             )
                             Text("Skip keys with permission denied (403)", fontSize = 12.sp)
@@ -1545,9 +1576,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = buttonOpacity.coerceIn(0f, 1f),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setButtonOpacity(it.coerceIn(0f, 1f))
-                                }
+                                draft[PreferencesRepository.BUTTON_OPACITY] = it.coerceIn(0f, 1f)
                             },
                             valueRange = 0.0f..1.0f,
                             modifier = Modifier.testTag("opacity_slider")
@@ -1564,9 +1593,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = buttonSizeDp.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setButtonSizeDp(it.toInt())
-                                }
+                                draft[PreferencesRepository.BUTTON_SIZE_DP] = it.toInt()
                             },
                             valueRange = 36f..96f,
                             modifier = Modifier.testTag("size_slider")
@@ -1592,9 +1619,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             Switch(
                                 checked = lockPosition,
                                 onCheckedChange = {
-                                    coroutineScope.launch {
-                                        preferencesRepository.setLockPosition(it)
-                                    }
+                                    draft[PreferencesRepository.LOCK_POSITION] = it
                                 },
                                 modifier = Modifier.testTag("lock_position_switch")
                             )
@@ -1607,9 +1632,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             options = listOf("None", "Dark", "Light"),
                             selected = stagedStatusBackground,
                             onSelected = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setStagedStatusBackground(it)
-                                }
+                                draft[PreferencesRepository.STAGED_STATUS_BACKGROUND] = it
                             }
                         )
 
@@ -1684,9 +1707,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupSizePercent,
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupSizePercent(it)
-                                }
+                                draft[PreferencesRepository.POPUP_SIZE_PERCENT] = it
                             },
                             valueRange = 0.5f..1.5f
                         )
@@ -1697,9 +1718,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupFontSizeSp.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupFontSizeSp(it.toInt())
-                                }
+                                draft[PreferencesRepository.POPUP_FONT_SIZE_SP] = it.toInt()
                             },
                             valueRange = 16f..64f
                         )
@@ -1711,9 +1730,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             options = listOf("Normal", "Medium", "Semi Bold", "Bold"),
                             selected = popupFontWeight,
                             onSelected = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupFontWeight(it)
-                                }
+                                draft[PreferencesRepository.POPUP_FONT_WEIGHT] = it
                             }
                         )
 
@@ -1723,9 +1740,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupBgOpacity,
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupBgOpacity(it)
-                                }
+                                draft[PreferencesRepository.POPUP_BG_OPACITY] = it
                             },
                             valueRange = 0f..1f
                         )
@@ -1736,9 +1751,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupTextOpacity,
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupTextOpacity(it)
-                                }
+                                draft[PreferencesRepository.POPUP_TEXT_OPACITY] = it
                             },
                             valueRange = 0.2f..1f
                         )
@@ -1749,9 +1762,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupCornerRadius.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupCornerRadiusDp(it.toInt())
-                                }
+                                draft[PreferencesRepository.POPUP_CORNER_RADIUS_DP] = it.toInt()
                             },
                             valueRange = 0f..40f
                         )
@@ -1762,9 +1773,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupPaddingHorizontal.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupPaddingHorizontalDp(it.toInt())
-                                }
+                                draft[PreferencesRepository.POPUP_PADDING_HORIZONTAL_DP] = it.toInt()
                             },
                             valueRange = 8f..40f
                         )
@@ -1775,9 +1784,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupPaddingVertical.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupPaddingVerticalDp(it.toInt())
-                                }
+                                draft[PreferencesRepository.POPUP_PADDING_VERTICAL_DP] = it.toInt()
                             },
                             valueRange = 4f..28f
                         )
@@ -1788,9 +1795,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = popupBottomOffset.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupBottomOffsetDp(it.toInt())
-                                }
+                                draft[PreferencesRepository.POPUP_BOTTOM_OFFSET_DP] = it.toInt()
                             },
                             valueRange = 40f..400f
                         )
@@ -1802,9 +1807,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             options = listOf("Compact Rounded", "Circle", "Pill", "Text Only"),
                             selected = popupStyle,
                             onSelected = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupStyle(it)
-                                }
+                                draft[PreferencesRepository.POPUP_STYLE] = it
                             }
                         )
 
@@ -1815,9 +1818,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             options = listOf("Dark", "Light", "Auto Contrast"),
                             selected = popupBgTheme,
                             onSelected = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupBgTheme(it)
-                                }
+                                draft[PreferencesRepository.POPUP_BG_THEME] = it
                             }
                         )
 
@@ -1828,9 +1829,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             options = listOf("White", "Black", "Auto"),
                             selected = popupTextColor,
                             onSelected = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setPopupTextColor(it)
-                                }
+                                draft[PreferencesRepository.POPUP_TEXT_COLOR] = it
                             }
                         )
 
@@ -1845,9 +1844,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             Switch(
                                 checked = popupShowConfidence,
                                 onCheckedChange = {
-                                    coroutineScope.launch {
-                                        preferencesRepository.setPopupShowConfidence(it)
-                                    }
+                                    draft[PreferencesRepository.POPUP_SHOW_CONFIDENCE] = it
                                 }
                             )
                         }
@@ -1882,6 +1879,21 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                 onClick = {
                                     coroutineScope.launch {
                                         preferencesRepository.resetPopupAppearance()
+                                        listOf(
+                                            PreferencesRepository.POPUP_SIZE_PERCENT,
+                                            PreferencesRepository.POPUP_FONT_SIZE_SP,
+                                            PreferencesRepository.POPUP_FONT_WEIGHT,
+                                            PreferencesRepository.POPUP_BG_OPACITY,
+                                            PreferencesRepository.POPUP_TEXT_OPACITY,
+                                            PreferencesRepository.POPUP_CORNER_RADIUS_DP,
+                                            PreferencesRepository.POPUP_PADDING_HORIZONTAL_DP,
+                                            PreferencesRepository.POPUP_PADDING_VERTICAL_DP,
+                                            PreferencesRepository.POPUP_BOTTOM_OFFSET_DP,
+                                            PreferencesRepository.POPUP_STYLE,
+                                            PreferencesRepository.POPUP_BG_THEME,
+                                            PreferencesRepository.POPUP_TEXT_COLOR,
+                                            PreferencesRepository.POPUP_SHOW_CONFIDENCE
+                                        ).forEach { draft.remove(it) }
                                         Toast.makeText(context, "Popup settings reset to defaults", Toast.LENGTH_SHORT).show()
                                     }
                                 },
@@ -1928,9 +1940,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             Switch(
                                 checked = saveScreenshots,
                                 onCheckedChange = {
-                                    coroutineScope.launch {
-                                        preferencesRepository.setSaveScreenshots(it)
-                                    }
+                                    draft[PreferencesRepository.SAVE_SCREENSHOTS] = it
                                 },
                                 modifier = Modifier.testTag("save_screenshots_switch")
                             )
@@ -1947,9 +1957,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             Switch(
                                 checked = displayErrorSymbol,
                                 onCheckedChange = {
-                                    coroutineScope.launch {
-                                        preferencesRepository.setDisplayErrorSymbol(it)
-                                    }
+                                    draft[PreferencesRepository.DISPLAY_ERROR_SYMBOL] = it
                                 },
                                 modifier = Modifier.testTag("display_error_switch")
                             )
@@ -1965,9 +1973,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = dismissTimeoutSec.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setDismissTimeoutSec(it.toInt())
-                                }
+                                draft[PreferencesRepository.DISMISS_TIMEOUT_SEC] = it.toInt()
                             },
                             valueRange = 3f..20f,
                             modifier = Modifier.testTag("dismiss_timeout_slider")
@@ -1983,9 +1989,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = screenshotMaxDimension.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setScreenshotMaxDimension(it.toInt())
-                                }
+                                draft[PreferencesRepository.SCREENSHOT_MAX_DIMENSION] = it.toInt()
                             },
                             valueRange = 300f..2000f,
                             steps = 17,
@@ -2002,9 +2006,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = apiJpegQuality.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setApiJpegQuality(it.toInt())
-                                }
+                                draft[PreferencesRepository.API_JPEG_QUALITY] = it.toInt()
                             },
                             valueRange = 10f..100f,
                             modifier = Modifier.testTag("api_quality_slider")
@@ -2020,9 +2022,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = galleryJpegQuality.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setGalleryJpegQuality(it.toInt())
-                                }
+                                draft[PreferencesRepository.GALLERY_JPEG_QUALITY] = it.toInt()
                             },
                             valueRange = 10f..100f,
                             modifier = Modifier.testTag("gallery_quality_slider")
@@ -2038,9 +2038,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Slider(
                             value = historyLimit.toFloat(),
                             onValueChange = {
-                                coroutineScope.launch {
-                                    preferencesRepository.setHistoryLimit(it.toInt())
-                                }
+                                draft[PreferencesRepository.HISTORY_LIMIT] = it.toInt()
                             },
                             valueRange = 10f..100f,
                             modifier = Modifier.testTag("history_limit_slider")
@@ -2052,6 +2050,9 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                             onClick = {
                                 coroutineScope.launch {
                                     preferencesRepository.restoreRecommendedDefaults()
+                                    draft.clear()
+                                    attemptsInput = null
+                                    cooldownInput = null
                                     Toast.makeText(context, "All settings restored to recommended defaults", Toast.LENGTH_SHORT).show()
                                 }
                             },
@@ -2325,6 +2326,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                                             jpegBytes = jpegBytes,
                                                             imageWidth = 200,
                                                             imageHeight = 200,
+                                                            effort = preferencesRepository.geminiEffortFlow.first(),
                                                             requestStartedAt = System.currentTimeMillis()
                                                         )
 
@@ -2466,7 +2468,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                 Switch(
                                     checked = essayNotificationEnabled,
                                     onCheckedChange = { enabled ->
-                                        coroutineScope.launch { preferencesRepository.setEssayNotificationEnabled(enabled) }
+                                        draft[PreferencesRepository.ESSAY_NOTIFICATION_ENABLED] = enabled
                                     },
                                     modifier = Modifier.testTag("essay_notification_toggle")
                                 )
@@ -2653,10 +2655,10 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = if (sessionServiceStarted) "Status: RUNNING" else "Status: INACTIVE",
+                            text = if (isServiceActive) "Status: RUNNING" else if (serviceStarting) "Status: STARTING" else "Status: INACTIVE",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (sessionServiceStarted) Color(0xFF2E7D32) else Color.Gray
+                            color = if (isServiceActive) Color(0xFF2E7D32) else Color.Gray
                         )
                         Spacer(modifier = Modifier.height(4.dp))
 
