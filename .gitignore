@@ -1,0 +1,21 @@
+# Gradle and Android build output
+.gradle/
+.kotlin/
+build/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+
+# Local Android Studio settings
+.idea/
+*.iml
+local.properties
+captures/
+
+# Local credentials and signing files
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
