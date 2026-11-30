@@ -19,6 +19,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,6 +89,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -228,7 +233,7 @@ fun <T> SegmentedControl(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
     val context = LocalContext.current
@@ -489,6 +494,7 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .semantics { testTagsAsResourceId = true }
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -824,12 +830,18 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                 Text("Pilih effort yang tersedia. Model memakai nilai bawaan sampai pilihan disimpan.")
                             }
                             supportedEfforts.forEach { level ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(
-                                        selected = effortInput == level,
-                                        onClick = { draft[PreferencesRepository.GEMINI_EFFORT] = level.name },
-                                        modifier = Modifier.testTag("gemini_effort_" + level.name.lowercase())
-                                    )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("gemini_effort_" + level.name.lowercase())
+                                        .selectable(
+                                            selected = effortInput == level,
+                                            role = Role.RadioButton,
+                                            onClick = { draft[PreferencesRepository.GEMINI_EFFORT] = level.name }
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = effortInput == level, onClick = null)
                                     Text(level.label)
                                 }
                             }
@@ -2252,7 +2264,8 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
 
                                                 val maxDim = preferencesRepository.screenshotMaxDimensionFlow.first()
                                                 val apiQuality = preferencesRepository.apiJpegQualityFlow.first()
-                                                val selectedModel = preferencesRepository.geminiModelFlow.first()
+                                                val gemini = preferencesRepository.geminiSettingsFlow.first()
+                                                val selectedModel = gemini.model
 
                                                 val scaled = if (dummyBitmap.width > maxDim || dummyBitmap.height > maxDim) {
                                                     Bitmap.createScaledBitmap(dummyBitmap, maxDim, maxDim, true)
@@ -2318,15 +2331,14 @@ fun MainScreen(apiKeyStore: ApiKeyStore = KeyStoreHelper) {
                                                     if (key.trim().isEmpty()) continue
 
                                                     try {
-                                                        val geminiBaseUrl = preferencesRepository.geminiBaseUrlFlow.first()
                                                         val contextObj = AnalysisRequestContext(
                                                             provider = AiProvider.GEMINI,
                                                             requestedModel = selectedModel,
-                                                            normalizedBaseUrl = geminiBaseUrl,
+                                                            normalizedBaseUrl = gemini.baseUrl,
                                                             jpegBytes = jpegBytes,
                                                             imageWidth = 200,
                                                             imageHeight = 200,
-                                                            effort = preferencesRepository.geminiEffortFlow.first(),
+                                                            effort = gemini.effort,
                                                             requestStartedAt = System.currentTimeMillis()
                                                         )
 

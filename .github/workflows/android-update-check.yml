@@ -1,0 +1,65 @@
+name: Verify Android update
+
+on:
+  workflow_dispatch:
+    inputs:
+      previous_run:
+        description: Main run ID of the previous signed update
+        required: true
+        type: string
+      current_run:
+        description: Main run ID of the newer signed update
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Download and compare both signed APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_RUN: ${{ inputs.previous_run }}
+          CURRENT_RUN: ${{ inputs.current_run }}
+        shell: bash
+        run: |
+          apk_dir="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f -printf '%h\n' | sort -V | tail -n 1)"
+          fetch_apk() {
+            local run_id="$1" directory="$2"
+            [[ "$run_id" =~ ^[0-9]+$ ]]
+            gh run view "$run_id" --json headBranch,conclusion,workflowName \
+              --jq '.headBranch == "main" and .conclusion == "success" and .workflowName == "Build ScreenPilot Android"' | grep -qx true
+            gh run download "$run_id" -n ScreenPilot-debug-update -D "$directory"
+            "$apk_dir/apksigner" verify --print-certs "$directory/ScreenPilot.apk" |
+              awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' > "$directory/fingerprint"
+            test -s "$directory/fingerprint"
+            "$apk_dir/aapt" dump badging "$directory/ScreenPilot.apk" |
+              sed -n "s/^package: name='com\.aistudio\.screenpilot\.wpxvzl' versionCode='\([0-9]*\)'.*/\1/p" > "$directory/version"
+            test -s "$directory/version"
+          }
+          fetch_apk "$PREVIOUS_RUN" previous
+          fetch_apk "$CURRENT_RUN" current
+          cmp previous/fingerprint current/fingerprint
+          test "$(cat current/version)" -gt "$(cat previous/version)"
+
+      - name: Enable emulator acceleration
+        run: sudo setfacl -m "u:$USER:rw" /dev/kvm
+
+      - name: Install first APK and verify the upgrade
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: python3 .github/scripts/android-smoke.py current/ScreenPilot.apk --previous-apk previous/ScreenPilot.apk

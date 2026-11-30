@@ -1555,14 +1555,14 @@ class ScreenCaptureService : Service() {
                 updateWorkflowState(CaptureWorkflowState.ANALYZING_TWO_IMAGES)
             }
 
-            val geminiBaseUrl = preferencesRepository.geminiBaseUrlFlow.first()
-            val selectedModel = preferencesRepository.geminiModelFlow.first()
+            val gemini = preferencesRepository.geminiSettingsFlow.first()
+            val selectedModel = gemini.model
 
             val requestContext = AnalysisRequestContext(
                 provider = AiProvider.GEMINI,
                 requestedModel = selectedModel,
-                normalizedBaseUrl = geminiBaseUrl,
-                effort = preferencesRepository.geminiEffortFlow.first(),
+                normalizedBaseUrl = gemini.baseUrl,
+                effort = gemini.effort,
                 jpegBytes = firstImage.jpegBytes,
                 imageWidth = firstImage.width,
                 imageHeight = firstImage.height,
@@ -1638,14 +1638,14 @@ class ScreenCaptureService : Service() {
                 updateWorkflowState(CaptureWorkflowState.ANALYZING_SINGLE)
             }
 
-            val geminiBaseUrl = preferencesRepository.geminiBaseUrlFlow.first()
-            val selectedModel = preferencesRepository.geminiModelFlow.first()
+            val gemini = preferencesRepository.geminiSettingsFlow.first()
+            val selectedModel = gemini.model
 
             val requestContext = AnalysisRequestContext(
                 provider = AiProvider.GEMINI,
                 requestedModel = selectedModel,
-                normalizedBaseUrl = geminiBaseUrl,
-                effort = preferencesRepository.geminiEffortFlow.first(),
+                normalizedBaseUrl = gemini.baseUrl,
+                effort = gemini.effort,
                 jpegBytes = prepared.apiJpegBytes,
                 imageWidth = prepared.width,
                 imageHeight = prepared.height,

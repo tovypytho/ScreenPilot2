@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "screen_pilot_prefs")
 
+data class GeminiSettings(val model: String, val baseUrl: String, val effort: GeminiEffort)
+
 class PreferencesRepository(private val context: Context) {
 
     companion object {
@@ -277,13 +279,17 @@ class PreferencesRepository(private val context: Context) {
         prefs[FALLBACK_PRIMARY_PROVIDER] ?: "Google Gemini"
     }
 
-    val geminiModelFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        GeminiUrlHelper.currentModel(prefs[GEMINI_MODEL] ?: GeminiUrlHelper.DEFAULT_MODEL)
+    val geminiSettingsFlow: Flow<GeminiSettings> = context.dataStore.data.map { prefs ->
+        GeminiSettings(
+            model = GeminiUrlHelper.currentModel(prefs[GEMINI_MODEL] ?: GeminiUrlHelper.DEFAULT_MODEL),
+            baseUrl = prefs[GEMINI_BASE_URL] ?: GeminiUrlHelper.DEFAULT_BASE_URL,
+            effort = GeminiEffort.fromPreference(prefs[GEMINI_EFFORT])
+        )
     }
 
-    val geminiEffortFlow: Flow<GeminiEffort> = context.dataStore.data.map { prefs ->
-        GeminiEffort.fromPreference(prefs[GEMINI_EFFORT])
-    }
+    val geminiModelFlow = geminiSettingsFlow.map { it.model }
+    val geminiEffortFlow = geminiSettingsFlow.map { it.effort }
+    val geminiBaseUrlFlow = geminiSettingsFlow.map { it.baseUrl }
 
     suspend fun saveSettings(changes: Map<Preferences.Key<*>, Any>) {
         val validated = changes.toMutableMap()
@@ -305,10 +311,6 @@ class PreferencesRepository(private val context: Context) {
             }
             if (KEY_STRATEGY in validated) prefs[KEY_STRATEGY_MIGRATED] = true
         }
-    }
-
-    val geminiBaseUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[GEMINI_BASE_URL] ?: GeminiUrlHelper.DEFAULT_BASE_URL
     }
 
     val geminiKeySlotsMetadataFlow: Flow<String> = context.dataStore.data.map { prefs ->
